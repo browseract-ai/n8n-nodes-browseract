@@ -1,6 +1,6 @@
 {
 	"name": "n8n-nodes-browseract",
-	"version": "1.3.2",
+	"version": "1.4.0",
 	"description": "n8n nodes for BrowserAct",
 	"keywords": [
 		"n8n-community-node-package",
@@ -33,7 +33,8 @@
 		"format": "prettier nodes credentials --write",
 		"lint": "eslint nodes credentials package.json",
 		"lintfix": "eslint nodes credentials package.json --fix",
-		"prepublishOnly": "npm run build && npm run lint -c .eslintrc.prepublish.js nodes credentials package.json"
+		"prepublishOnly": "npm run build && npm run lint -c .eslintrc.prepublish.js nodes credentials package.json",
+		"test": "npm run build && node --test test/schema.test.js"
 	},
 	"files": [
 		"dist"

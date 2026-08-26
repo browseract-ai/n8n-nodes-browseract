@@ -12,13 +12,17 @@ import {
 import {
 	BROWSER_ACT_API,
 	browserActRequest,
+	encodePathSegment,
+	getAllPages,
 	isTemplateTask,
+	isTerminalStatus,
 	QUERY_DELAY,
 	QUERY_LIMIT,
 	TASK_TYPE,
 	TASK_TYPE_DEFAULT_VALUE,
 } from './helper';
-import { Region, Template } from './types';
+import { buildResourceMapperFields, buildRunInput, JsonSchema } from './schema';
+import { Bot, Region, Template } from './types';
 
 export class BrowserAct implements INodeType {
 	description: INodeTypeDescription = {
@@ -27,7 +31,8 @@ export class BrowserAct implements INodeType {
 		icon: 'file:browseract.svg',
 		group: ['action'],
 		version: 1,
-		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
+		subtitle:
+			'={{$parameter["type"] === "TEMPLATE" ? "Run a Bot: Template" : "Run a Bot: Bot"}}',
 		description: 'browserAct description',
 		defaults: {
 			name: 'BrowserAct default name',
@@ -71,7 +76,10 @@ export class BrowserAct implements INodeType {
 				description: 'Choose where to load bots from',
 				options: [
 					{ name: 'Template Marketplace', value: TASK_TYPE.TEMPLATE },
-					{ name: 'My Bots (With Published Version Only)', value: TASK_TYPE.WORKFLOW },
+					{
+						name: 'My Bots (With Published Version Only)',
+						value: TASK_TYPE.WORKFLOW,
+					},
 				],
 				required: true,
 				default: TASK_TYPE_DEFAULT_VALUE,
@@ -149,7 +157,6 @@ export class BrowserAct implements INodeType {
 					'Choose a proxy region. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
 				default: '',
 				typeOptions: { loadOptionsMethod: 'getRegionList' },
-				required: true,
 				displayOptions: {
 					show: {
 						operation: ['runWorkflow'],
@@ -187,33 +194,12 @@ export class BrowserAct implements INodeType {
 					const response = await browserActRequest(this, {
 						method: 'GET',
 						endpoint: isTemplateTask(type)
-							? `/workflow/get-official-workflow-template?workflow_template_id=${templateId}`
-							: `/workflow/get-workflow?workflow_id=${workflowId}`,
+							? `/templates/${encodePathSegment(templateId)}`
+							: `/${encodePathSegment(workflowId)}`,
 					});
 
-					const common = {
-						type: 'string',
-						display: true,
-						defaultMatch: true,
-					};
-
-					const inputParameters = (response?.input_parameters || []).map((item: any) => {
-						const { name, default_enabled } = item || {};
-
-						const required = !default_enabled;
-
-						return {
-							...common,
-							id: `input-${name}`,
-							displayName: required ? `* ${name}` : name,
-							required,
-							description: required
-								? `${name} is required`
-								: 'If left blank, the default value defined in BrowserAct will be used.',
-						};
-					});
 					return {
-						fields: [...inputParameters],
+						fields: buildResourceMapperFields((response?.input_schema || {}) as JsonSchema),
 					};
 				} catch (error) {
 					return { fields: [] };
@@ -222,43 +208,25 @@ export class BrowserAct implements INodeType {
 		},
 		loadOptions: {
 			async getWorkflows(this: ILoadOptionsFunctions) {
-				const response = await browserActRequest(this, {
-					method: 'GET',
-					endpoint: '/workflow/list-workflows',
-					qs: {
-						page: 1,
-						limit: 500,
-					},
-				});
+				const bots = (await getAllPages(this, '/', 100)) as Bot[];
 
-				const workflows = response.items || [];
-
-				return workflows.map((workflow: any) => ({
-					name: workflow.name,
-					value: workflow.id,
+				return bots.map((bot) => ({
+					name: bot.name,
+					value: bot.bot_id,
 				}));
 			},
 			async getTemplateWorkflows(this: ILoadOptionsFunctions) {
-				const response = await browserActRequest(this, {
-					method: 'GET',
-					endpoint: '/workflow/list-official-workflow-templates',
-					qs: {
-						page: 1,
-						limit: 500,
-					},
-				});
-
-				const templates: Template[] = response.items || [];
+				const templates = (await getAllPages(this, '/templates', 500)) as Template[];
 
 				return templates.map((template) => ({
 					name: template.name,
-					value: template.templateId,
+					value: template.template_id,
 				}));
 			},
 			async getRegionList(this: ILoadOptionsFunctions) {
 				const response = await browserActRequest(this, {
 					method: 'GET',
-					endpoint: '/workflow/get-region-list',
+					endpoint: '/regions',
 				});
 
 				const regions: Region[] = response || [];
@@ -291,65 +259,59 @@ export class BrowserAct implements INodeType {
 					});
 				}
 
-				let runTaskBody: any = {};
-				let endpointType = 'workflow';
-
-				if (resource === 'workflow' && operation === 'runWorkflow') {
-					if (isTemplateTask(type)) {
-						runTaskBody.workflow_template_id = this.getNodeParameter('templateId', i) as string;
-						runTaskBody.proxyRegion = this.getNodeParameter('proxyRegion', i) as string;
-					} else {
-						runTaskBody.workflow_id = this.getNodeParameter('workflowId', i) as string;
-					}
-
-					const workflowConfig = this.getNodeParameter('workflowConfig', i) as any;
-
-					if (workflowConfig?.value == null) {
-						throw new NodeOperationError(this.getNode(), 'Please select a bot to run', {
-							itemIndex: i,
-						});
-					}
-
-					const missingFields: string[] = [];
-
-					const input_parameters: { name: string; value: string }[] = [];
-
-					workflowConfig?.schema?.forEach((item: any) => {
-						const value = workflowConfig.value[item.id]?.trim();
-
-						if (value) {
-							if (item.id.startsWith('input-')) {
-								input_parameters.push({
-									name: item.id.replace('input-', ''),
-									value,
-								});
-							}
-						}
-
-						if (item.required && !value) {
-							missingFields.push(item.displayName);
-						}
+				if (resource !== 'workflow' || operation !== 'runWorkflow') {
+					throw new NodeOperationError(this.getNode(), 'Unsupported BrowserAct operation', {
+						itemIndex: i,
 					});
+				}
 
-					if (missingFields.length) {
-						throw new NodeOperationError(
-							this.getNode(),
-							`Please fill in the required fields: ${missingFields.join(', ')}`,
-						);
-					}
+				const isTemplate = isTemplateTask(type);
+				const selectedId = isTemplate
+					? (this.getNodeParameter('templateId', i) as string)
+					: (this.getNodeParameter('workflowId', i) as string);
+				if (!selectedId) {
+					throw new NodeOperationError(
+						this.getNode(),
+						isTemplate ? 'Please select a template bot!' : 'Please select a bot!',
+						{ itemIndex: i },
+					);
+				}
 
-					runTaskBody.input_parameters = input_parameters;
+				const botDetail = await browserActRequest(this, {
+					method: 'GET',
+					endpoint: isTemplate
+						? `/templates/${encodePathSegment(selectedId)}`
+						: `/${encodePathSegment(selectedId)}`,
+				});
+				const workflowConfig = this.getNodeParameter('workflowConfig', i) as {
+					value?: Record<string, unknown> | null;
+				};
+				let input: Record<string, unknown>;
+				try {
+					input = buildRunInput(workflowConfig, (botDetail?.input_schema || {}) as JsonSchema);
+				} catch (error) {
+					throw new NodeOperationError(
+						this.getNode(),
+						error instanceof Error ? error.message : String(error),
+						{ itemIndex: i },
+					);
+				}
+
+				const runTaskBody: Record<string, unknown> = { input };
+				if (isTemplate) {
+					const proxyRegion = this.getNodeParameter('proxyRegion', i) as string;
+					if (proxyRegion) runTaskBody.proxy_region = proxyRegion;
 				}
 
 				const response = await browserActRequest(this, {
 					method: 'POST',
-					endpoint: isTemplateTask(type)
-						? `/${endpointType}/run-task-by-template`
-						: `/${endpointType}/run-task`,
+					endpoint: isTemplate
+						? `/templates/${encodePathSegment(selectedId)}/runs`
+						: `/${encodePathSegment(selectedId)}/runs`,
 					body: runTaskBody,
 				});
 
-				const taskId = response.id;
+				const taskId = response.task_id;
 
 				if (!taskId) {
 					// push failure for this item
@@ -366,34 +328,54 @@ export class BrowserAct implements INodeType {
 				for (let j = 0; j < limit; j++) {
 					await sleep(QUERY_DELAY);
 
-					const detail = await browserActRequest(this, {
+					const status = await browserActRequest(this, {
 						method: 'GET',
-						endpoint: `/${endpointType}/get-task?task_id=${taskId}`,
+						endpoint: `/runs/${encodePathSegment(taskId)}/status`,
 					});
 
-					if (['finished', 'canceled', 'failed'].includes(detail.status)) {
-						taskDetail = detail;
+					if (isTerminalStatus(status.status)) {
+						taskDetail = await browserActRequest(this, {
+							method: 'GET',
+							endpoint: `/runs/${encodePathSegment(taskId)}`,
+						});
 						needStop = false;
 						break;
 					}
 				}
 
 				if (needStop) {
-					await browserActRequest(this, {
-						method: 'PUT',
-						endpoint: `/${endpointType}/stop-task?task_id=${taskId}&biz_code=101`,
-					});
+					try {
+						await browserActRequest(this, {
+							method: 'POST',
+							endpoint: `/runs/${encodePathSegment(taskId)}/cancel`,
+						});
+					} catch (cancelError) {
+						const latestDetail = await browserActRequest(this, {
+							method: 'GET',
+							endpoint: `/runs/${encodePathSegment(taskId)}`,
+						});
+						if (!isTerminalStatus(latestDetail.status)) throw cancelError;
+						taskDetail = latestDetail;
+					}
 
-					taskDetail = await browserActRequest(this, {
-						method: 'GET',
-						endpoint: `/${endpointType}/get-task?task_id=${taskId}`,
-					});
+					if (!taskDetail) {
+						taskDetail = await browserActRequest(this, {
+							method: 'GET',
+							endpoint: `/runs/${encodePathSegment(taskId)}`,
+						});
+					}
 				}
 
 				if (taskDetail) {
-					returnData.push({ json: taskDetail, pairedItem: { item: i } });
+					returnData.push({
+						json: taskDetail as INodeExecutionData['json'],
+						pairedItem: { item: i },
+					});
 				} else {
-					returnData.push({ json: { error: 'Error', taskId }, pairedItem: { item: i } });
+					returnData.push({
+						json: { error: 'Error', taskId },
+						pairedItem: { item: i },
+					});
 				}
 			} catch (error) {
 				const errorMessage = error instanceof Error ? error.message : String(error);

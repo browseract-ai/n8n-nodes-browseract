@@ -1,5 +1,10 @@
+export interface Bot {
+	bot_id: string;
+	name: string;
+}
+
 export interface Template {
-	templateId: string;
+	template_id: string;
 	name: string;
 }
 

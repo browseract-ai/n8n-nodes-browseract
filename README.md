@@ -4,6 +4,8 @@ This is an n8n community node that integrates [BrowserAct](https://www.browserac
 
 BrowserAct lets teams run hosted browser automation bots for web crawling, data extraction, and content generation. This node starts a BrowserAct Bot from an n8n workflow, waits for completion, and returns the task result to downstream n8n nodes.
 
+The node uses the BrowserAct V3 Bots API. Existing n8n workflows keep their saved node parameters and `input-*` mappings when upgrading; the node converts those values to the V3 `input` object at runtime.
+
 [n8n](https://n8n.io/) is a [fair-code licensed](https://docs.n8n.io/reference/license/) workflow automation platform.
 
 ## Installation
@@ -47,6 +49,22 @@ This package requires Node.js 20.15 or later.
 
 It is built for n8n community nodes using the n8n nodes API version 1. The package declares `n8n-workflow` as a peer dependency so it can use the version provided by your n8n installation.
 
+### Upgrading from 1.3.x
+
+Version 1.4.0 migrates Bot execution from the V2 Workflow API to the V3 Bots API.
+
+Saved node parameters and `input-*` mappings remain compatible. However, run output follows the V3 response format:
+
+- `output` is returned as an object or string instead of the V2 `{ string, files }` structure.
+- Items in `download_files` use snake_case fields such as `file_name`, `file_size`, and `download_url`.
+- Official template runs do not expose the legacy internal `workflow_id`.
+
+The node does not add V2 output aliases; downstream expressions must use the V3 field names.
+
+Existing downstream expressions that reference `output.string`, `output.files`, or camelCase download file fields may need to be updated.
+
+Users who require the V2 output structure should remain on version `1.3.2` while the V2 API is available.
+
 ## Usage
 
 Add the **BrowserAct** node to an n8n workflow and choose **Bot** as the resource.
@@ -72,13 +90,13 @@ Add the **BrowserAct** node to an n8n workflow and choose **Bot** as the resourc
 
 ### Bot inputs
 
-The node loads input fields from BrowserAct after you select a bot. Required inputs are marked in n8n. Optional inputs can be left blank to use the default values configured in BrowserAct.
+The node loads standard JSON Schema input fields from BrowserAct after you select a bot. Enum values are shown as options, Boolean and Number values use their native n8n controls, and Object or Array inputs accept JSON values. Required inputs and schema constraints are validated before a run is created. Optional inputs can be left blank to use the default values configured in BrowserAct.
 
 ### Results
 
 After starting a task, the node polls BrowserAct until the task finishes, fails, is canceled, or reaches the configured timeout.
 
-The output item contains the BrowserAct task details returned by the API, including task status and result data when available. If the timeout is reached, the node asks BrowserAct to stop the task and then returns the latest task detail.
+The output item contains the unmodified BrowserAct V3 task details returned by the API, including task status and result data when available. If the timeout is reached, the node asks BrowserAct to stop the task and then returns the latest task detail.
 
 ## Resources
 
@@ -89,5 +107,6 @@ The output item contains the BrowserAct task details returned by the API, includ
 
 ## Version History
 
+- **1.4.0**: Migrates Bot execution to the V3 Bots API. Saved node parameters remain compatible, while run output follows the V3 response format.
 - **1.3.2**: Updates n8n Codex metadata, expands README usage documentation, and adds GitHub Actions publishing with npm provenance.
 - **1.3.1**: Adds BrowserAct Bot execution support for template marketplace bots and published account bots.
