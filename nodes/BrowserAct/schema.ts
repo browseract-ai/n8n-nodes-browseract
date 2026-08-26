@@ -30,6 +30,11 @@ interface WorkflowConfig {
 	value?: Record<string, unknown> | null;
 }
 
+type BrowserActResourceMapperField = ResourceMapperField & {
+	description?: string;
+	defaultValue?: string | number | boolean | null;
+};
+
 const hasOwn = (object: object, key: PropertyKey) =>
 	Object.prototype.hasOwnProperty.call(object, key);
 
@@ -102,6 +107,32 @@ const getEnumOptions = (schema: JsonSchema): INodePropertyOptions[] | undefined 
 	}));
 };
 
+const getResourceMapperDefaultValue = (
+	schema: JsonSchema,
+): BrowserActResourceMapperField['defaultValue'] | undefined => {
+	if (!hasSchemaDefault(schema)) return undefined;
+
+	if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+		return getEnumChoiceToken(schema.default);
+	}
+
+	if (
+		Array.isArray(schema.default) ||
+		(schema.default !== null && typeof schema.default === 'object')
+	) {
+		return JSON.stringify(schema.default);
+	}
+
+	if (
+		schema.default === null ||
+		['string', 'number', 'boolean'].includes(typeof schema.default)
+	) {
+		return schema.default as string | number | boolean | null;
+	}
+
+	return undefined;
+};
+
 const getFieldType = (schema: JsonSchema): ResourceMapperField['type'] => {
 	if (Array.isArray(schema.enum) && schema.enum.length > 0) return 'options';
 
@@ -134,12 +165,14 @@ export const getInputPropertyEntries = (inputSchema: JsonSchema = {}) => {
 	return Object.entries(properties);
 };
 
-export const buildResourceMapperFields = (inputSchema: JsonSchema = {}): ResourceMapperField[] => {
+export const buildResourceMapperFields = (
+	inputSchema: JsonSchema = {},
+): BrowserActResourceMapperField[] => {
 	const requiredFields = new Set(inputSchema.required || []);
 
 	return getInputPropertyEntries(inputSchema).map(([name, schema]) => {
 		const required = requiredFields.has(name) && !hasSchemaDefault(schema);
-		const field: ResourceMapperField & { description?: string } = {
+		const field: BrowserActResourceMapperField = {
 			id: `input-${name}`,
 			displayName: required ? `* ${schema.title || name}` : schema.title || name,
 			type: getFieldType(schema),
@@ -149,6 +182,8 @@ export const buildResourceMapperFields = (inputSchema: JsonSchema = {}): Resourc
 		};
 		const options = getEnumOptions(schema);
 		if (options) field.options = options;
+		const defaultValue = getResourceMapperDefaultValue(schema);
+		if (defaultValue !== undefined) field.defaultValue = defaultValue;
 
 		if (schema.description) field.description = schema.description;
 

@@ -9,11 +9,15 @@ test('node subtitle maps bot source labels while keeping legacy parameter values
 	const description = new BrowserAct().description;
 	const resource = description.properties.find((property) => property.name === 'resource');
 	const operation = description.properties.find((property) => property.name === 'operation');
+	const workflowConfig = description.properties.find(
+		(property) => property.name === 'workflowConfig',
+	);
 
 	assert.match(description.subtitle, /TEMPLATE.*Run a Bot: Template/);
 	assert.match(description.subtitle, /Run a Bot: Bot/);
 	assert.equal(resource.options[0].value, 'workflow');
 	assert.equal(operation.options[0].value, 'runWorkflow');
+	assert.equal(workflowConfig.typeOptions.resourceMapper.addAllFields, true);
 });
 
 test('V3 API root URL does not include a trailing slash', () => {
@@ -37,15 +41,37 @@ test('V3 API requests identify the n8n channel', async () => {
 	assert.equal(requestOptions.headers['api-channel-ak'], 'n8nak');
 });
 
+test('template proxy region is required and exposes only API regions', async () => {
+	const node = new BrowserAct();
+	const proxyRegion = node.description.properties.find(
+		(property) => property.name === 'proxyRegion',
+	);
+	const context = {
+		helpers: {
+			async httpRequestWithAuthentication() {
+				return [{ name: 'United States', code: 'US' }];
+			},
+		},
+	};
+
+	const options = await node.methods.loadOptions.getRegionList.call(context);
+
+	assert.equal(proxyRegion.required, true);
+	assert.deepEqual(options, [{ name: 'United States', value: 'US' }]);
+});
+
 test('V3 JSON Schema fields expose n8n types, enums, and defaults', () => {
 	const fields = buildResourceMapperFields({
 		type: 'object',
 		properties: {
 			order_id: { type: 'string', minLength: 3, description: 'BrowserAct order ID.' },
+			query: { type: 'string', default: 'browser automation' },
 			retries: { type: 'integer', minimum: 1, maximum: 5, default: 3 },
-			notify: { type: 'boolean' },
+			notify: { type: 'boolean', default: false },
 			mode: { enum: ['safe', 'fast'], default: 'safe' },
-			options: { type: 'object' },
+			options: { type: 'object', default: { speed: 'fast' } },
+			tags: { type: 'array', default: ['a', 'b'] },
+			note: { type: ['string', 'null'], default: null },
 		},
 		required: ['order_id', 'retries'],
 	});
@@ -54,16 +80,24 @@ test('V3 JSON Schema fields expose n8n types, enums, and defaults', () => {
 	assert.equal(byId['input-order_id'].type, 'string');
 	assert.equal(byId['input-order_id'].required, true);
 	assert.equal(byId['input-order_id'].description, 'BrowserAct order ID.');
+	assert.equal(byId['input-order_id'].defaultValue, undefined);
+	assert.equal(byId['input-query'].defaultValue, 'browser automation');
 	assert.equal(byId['input-retries'].type, 'number');
 	assert.equal(byId['input-retries'].required, false);
 	assert.equal(byId['input-retries'].description, undefined);
+	assert.equal(byId['input-retries'].defaultValue, 3);
 	assert.equal(byId['input-notify'].type, 'boolean');
+	assert.equal(byId['input-notify'].defaultValue, false);
 	assert.equal(byId['input-mode'].type, 'options');
+	assert.equal(byId['input-mode'].defaultValue, '__browseract_enum_v1_%22safe%22');
 	assert.deepEqual(byId['input-mode'].options, [
 		{ name: 'safe', value: '__browseract_enum_v1_%22safe%22' },
 		{ name: 'fast', value: '__browseract_enum_v1_%22fast%22' },
 	]);
 	assert.equal(byId['input-options'].type, 'object');
+	assert.equal(byId['input-options'].defaultValue, '{"speed":"fast"}');
+	assert.equal(byId['input-tags'].defaultValue, '["a","b"]');
+	assert.equal(byId['input-note'].defaultValue, null);
 });
 
 test('saved input-* values remain compatible and become a typed V3 input object', () => {

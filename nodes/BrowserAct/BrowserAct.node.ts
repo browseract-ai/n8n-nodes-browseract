@@ -139,7 +139,7 @@ export class BrowserAct implements INodeType {
 					resourceMapper: {
 						resourceMapperMethod: 'getWorkflowInputs',
 						mode: 'update',
-						addAllFields: false,
+						addAllFields: true,
 					},
 				},
 				displayOptions: {
@@ -157,6 +157,7 @@ export class BrowserAct implements INodeType {
 					'Choose a proxy region. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
 				default: '',
 				typeOptions: { loadOptionsMethod: 'getRegionList' },
+				required: true,
 				displayOptions: {
 					show: {
 						operation: ['runWorkflow'],
