@@ -7,6 +7,7 @@ import {
 	NodeConnectionType,
 	NodeOperationError,
 	ResourceMapperFields,
+	ResourceMapperTypeOptions,
 	sleep,
 } from 'n8n-workflow';
 import {
@@ -140,7 +141,8 @@ export class BrowserAct implements INodeType {
 						resourceMapperMethod: 'getWorkflowInputs',
 						mode: 'update',
 						addAllFields: true,
-					},
+						allowEmptyValues: true,
+					} as ResourceMapperTypeOptions & { allowEmptyValues: boolean },
 				},
 				displayOptions: {
 					show: {

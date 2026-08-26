@@ -18,6 +18,7 @@ test('node subtitle maps bot source labels while keeping legacy parameter values
 	assert.equal(resource.options[0].value, 'workflow');
 	assert.equal(operation.options[0].value, 'runWorkflow');
 	assert.equal(workflowConfig.typeOptions.resourceMapper.addAllFields, true);
+	assert.equal(workflowConfig.typeOptions.resourceMapper.allowEmptyValues, true);
 });
 
 test('V3 API root URL does not include a trailing slash', () => {
@@ -117,6 +118,7 @@ test('saved input-* values remain compatible and become a typed V3 input object'
 	assert.deepEqual(
 		buildRunInput(
 			{
+				mappingMode: 'autoMapInputData',
 				value: {
 					'input-order_id': ' A-100 ',
 					'input-notify': 'false',
@@ -135,6 +137,57 @@ test('saved input-* values remain compatible and become a typed V3 input object'
 			options: { speed: 'fast' },
 			tags: ['a', 'b'],
 		},
+	);
+});
+
+test('manual mapping sends saved form values without hidden schema defaults', () => {
+	const schema = {
+		type: 'object',
+		properties: {
+			company_name: { type: 'string', default: 'OpenAI' },
+			country: { type: 'string', default: 'US' },
+			optional_note: { type: 'string', default: 'fallback' },
+		},
+		required: ['company_name'],
+	};
+
+	assert.deepEqual(
+		buildRunInput(
+			{
+				mappingMode: 'defineBelow',
+				value: {
+					'input-company_name': '',
+					'input-country': 'ZA',
+				},
+			},
+			schema,
+		),
+		{ company_name: '', country: 'ZA' },
+	);
+	assert.throws(
+		() => buildRunInput({ mappingMode: 'defineBelow', value: {} }, schema),
+		/Please fill in the required fields: company_name/,
+	);
+});
+
+test('automatic mapping replaces a stale manual empty string with the schema default', () => {
+	const schema = {
+		type: 'object',
+		properties: {
+			company_name: { type: 'string', default: 'OpenAI', minLength: 1 },
+		},
+		required: ['company_name'],
+	};
+
+	assert.deepEqual(
+		buildRunInput(
+			{
+				mappingMode: 'autoMapInputData',
+				value: { 'input-company_name': '' },
+			},
+			schema,
+		),
+		{ company_name: 'OpenAI' },
 	);
 });
 

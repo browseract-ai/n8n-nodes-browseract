@@ -27,6 +27,7 @@ export interface JsonSchema {
 }
 
 interface WorkflowConfig {
+	mappingMode?: string;
 	value?: Record<string, unknown> | null;
 }
 
@@ -348,15 +349,17 @@ export const buildRunInput = (
 	const input: Record<string, unknown> = {};
 	const missingFields: string[] = [];
 	const requiredFields = new Set(inputSchema.required || []);
+	const applySchemaDefaults = workflowConfig?.mappingMode !== 'defineBelow';
 
 	for (const [name, schema] of getInputPropertyEntries(inputSchema)) {
 		const key = `input-${name}`;
 		const rawValue = values[key];
-		const hasProvidedValue = hasOwn(values, key) && rawValue !== undefined && rawValue !== '';
+		const hasProvidedValue =
+			hasOwn(values, key) && rawValue !== undefined && (!applySchemaDefaults || rawValue !== '');
 
 		if (hasProvidedValue) {
 			input[name] = validateInputValue(name, normalizeInputValue(name, rawValue, schema), schema);
-		} else if (hasSchemaDefault(schema)) {
+		} else if (applySchemaDefaults && hasSchemaDefault(schema)) {
 			input[name] = validateInputValue(
 				name,
 				normalizeInputValue(name, schema.default, schema),
